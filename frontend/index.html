@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Sowaka Performance Tool — Login</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="container" style="max-width:380px; padding-top:80px;">
+    <h1>Performance Evaluation Tool</h1>
+    <p class="muted">One login for every client company. Try any seeded email — no password needed for this pilot.</p>
+    <div class="card">
+      <label>Email</label>
+      <input id="email" placeholder="priya.sharma@ashokatextiles.example" />
+      <button onclick="login()">Log in</button>
+      <div class="err" id="err"></div>
+    </div>
+    <p class="muted">Seeded examples: priya.sharma@ashokatextiles.example (manager), kavita.rao@ashokatextiles.example (HR), meera.kapoor@brightpathconsulting.example (founder).</p>
+  </div>
+  <script>
+    async function login() {
+      const email = document.getElementById('email').value.trim();
+      const errEl = document.getElementById('err');
+      errEl.textContent = '';
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        });
+        const data = await res.json();
+        if (!res.ok) { errEl.textContent = data.error || 'Login failed'; return; }
+        localStorage.setItem('token', data.token);
+        localStorage.setItem('user', JSON.stringify(data.user));
+        window.location.href = data.user.isHR ? 'hr.html' : 'employee.html';
+      } catch (e) {
+        errEl.textContent = 'Could not reach server.';
+      }
+    }
+    document.getElementById('email').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+  </script>
+</body>
+</html>

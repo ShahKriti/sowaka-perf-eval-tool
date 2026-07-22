@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>HR App</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div>
+        <h1 id="who"></h1>
+        <div class="muted">HR view — scoped to your company only</div>
+      </div>
+      <a href="#" onclick="logout()">Log out</a>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <strong>Feedback compliance</strong>
+        <input type="month" id="period" onchange="load()" style="width:150px;" />
+      </div>
+      <table id="table"></table>
+    </div>
+
+    <div class="card">
+      <strong>Still missing (<span id="missingCount">0</span>)</strong>
+      <ul id="missingList"></ul>
+    </div>
+  </div>
+
+  <script>
+    const token = localStorage.getItem('token');
+    const user = JSON.parse(localStorage.getItem('user') || 'null');
+    if (!token || !user) window.location.href = 'index.html';
+    if (!user.isHR) window.location.href = 'employee.html';
+
+    document.getElementById('who').textContent = `Hi, ${user.name} (HR)`;
+    const now = new Date();
+    document.getElementById('period').value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    function authHeaders() { return { Authorization: `Bearer ${token}` }; }
+    function logout() { localStorage.clear(); window.location.href = 'index.html'; }
+
+    async function load() {
+      const period = document.getElementById('period').value;
+
+      const overviewRes = await fetch(`/api/hr/overview?period=${period}`, { headers: authHeaders() });
+      const overview = await overviewRes.json();
+      document.getElementById('table').innerHTML =
+        '<tr><th>Employee</th><th>Reviewer</th><th>Status</th></tr>' +
+        overview.map((r) => `<tr><td>${r.reviewee}</td><td>${r.reviewer}</td><td><span class="badge ${r.submitted ? 'done' : 'pending'}">${r.submitted ? 'Submitted' : 'Pending'}</span></td></tr>`).join('');
+
+      const missingRes = await fetch(`/api/hr/missing-feedback?period=${period}`, { headers: authHeaders() });
+      const missing = await missingRes.json();
+      document.getElementById('missingCount').textContent = missing.length;
+      document.getElementById('missingList').innerHTML = missing
+        .map((m) => `<li>${m.reviewer.name} → ${m.reviewee.name}</li>`)
+        .join('') || '<li class="muted">Everyone is up to date.</li>';
+    }
+
+    load();
+  </script>
+</body>
+</html>

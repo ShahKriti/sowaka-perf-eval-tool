@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Employee App</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div>
+        <h1 id="who"></h1>
+        <div class="muted" id="periodLabel"></div>
+      </div>
+      <a href="#" onclick="logout()">Log out</a>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <strong>My team — give feedback</strong>
+        <input type="month" id="period" style="width:150px;" onchange="loadTeam()" />
+      </div>
+      <div id="team"></div>
+      <p class="muted" id="noTeam" style="display:none;">You have no direct reports — nobody reports to you in this system.</p>
+    </div>
+
+    <div class="card">
+      <strong>My scores over time</strong>
+      <div id="history"></div>
+      <p class="muted" id="noHistory" style="display:none;">No feedback received yet.</p>
+    </div>
+  </div>
+
+  <!-- Feedback submission modal (simple inline panel, not a real modal) -->
+  <div class="card" id="formCard" style="display:none;">
+    <div class="row">
+      <strong id="formTitle"></strong>
+      <button class="secondary" onclick="closeForm()">Close</button>
+    </div>
+    <div id="formBody"></div>
+    <div class="err" id="formErr"></div>
+    <button onclick="submitFeedback()">Submit feedback</button>
+  </div>
+
+  <script>
+    const token = localStorage.getItem('token');
+    const user = JSON.parse(localStorage.getItem('user') || 'null');
+    if (!token || !user) window.location.href = 'index.html';
+
+    document.getElementById('who').textContent = `Hi, ${user.name}`;
+    const now = new Date();
+    const defaultPeriod = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    document.getElementById('period').value = defaultPeriod;
+
+    function authHeaders() {
+      return { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    }
+    function logout() { localStorage.clear(); window.location.href = 'index.html'; }
+
+    let parameters = [];
+    let currentReviewee = null;
+
+    async function loadParameters() {
+      const res = await fetch('/api/parameters', { headers: authHeaders() });
+      parameters = await res.json();
+    }
+
+    async function loadTeam() {
+      const period = document.getElementById('period').value;
+      document.getElementById('periodLabel').textContent = `Reviewing period: ${period}`;
+      const res = await fetch(`/api/feedback/my-team?period=${period}`, { headers: authHeaders() });
+      const team = await res.json();
+      const el = document.getElementById('team');
+      el.innerHTML = '';
+      document.getElementById('noTeam').style.display = team.length ? 'none' : 'block';
+      team.forEach((member) => {
+        const div = document.createElement('div');
+        div.className = 'card';
+        div.style.margin = '10px 0 0 0';
+        div.innerHTML = `
+          <div class="row">
+            <span>${member.name}</span>
+            <span>
+              <span class="badge ${member.submitted ? 'done' : 'pending'}">${member.submitted ? 'Submitted' : 'Pending'}</span>
+              <button class="secondary" style="margin-left:8px;" onclick="openForm('${member.id}', '${member.name}')">${member.submitted ? 'Edit' : 'Give feedback'}</button>
+            </span>
+          </div>`;
+        el.appendChild(div);
+      });
+    }
+
+    async function loadHistory() {
+      const res = await fetch('/api/feedback/received', { headers: authHeaders() });
+      const history = await res.json();
+      const el = document.getElementById('history');
+      el.innerHTML = '';
+      document.getElementById('noHistory').style.display = history.length ? 'none' : 'block';
+      history.slice().reverse().forEach((entry) => {
+        const div = document.createElement('div');
+        div.className = 'card';
+        div.style.margin = '10px 0 0 0';
+        div.innerHTML = `<div class="row"><strong>${entry.period}</strong><span class="muted">from ${entry.reviewer}</span></div>` +
+          `<table>${entry.scores.map((s) => `<tr><td>${s.parameter}</td><td>${s.score}/5</td><td class="muted">${s.comment}</td></tr>`).join('')}</table>`;
+        el.appendChild(div);
+      });
+    }
+
+    function openForm(revieweeId, name) {
+      currentReviewee = revieweeId;
+      document.getElementById('formTitle').textContent = `Feedback for ${name}`;
+      const body = document.getElementById('formBody');
+      body.innerHTML = parameters.map((p) => `
+        <div class="score-row" data-param="${p._id}">
+          <div class="pname">${p.name}</div>
+          <select class="score-input">
+            <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+            <option value="4" selected>4</option><option value="5">5</option>
+          </select>
+          <textarea class="comment-input" placeholder="Why this score?"></textarea>
+        </div>`).join('');
+      document.getElementById('formErr').textContent = '';
+      document.getElementById('formCard').style.display = 'block';
+      document.getElementById('formCard').scrollIntoView({ behavior: 'smooth' });
+    }
+    function closeForm() { document.getElementById('formCard').style.display = 'none'; currentReviewee = null; }
+
+    async function submitFeedback() {
+      const period = document.getElementById('period').value;
+      const rows = document.querySelectorAll('#formBody .score-row');
+      const scores = Array.from(rows).map((row) => ({
+        parameterId: row.dataset.param,
+        score: Number(row.querySelector('.score-input').value),
+        comment: row.querySelector('.comment-input').value.trim(),
+      }));
+      const res = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ revieweeId: currentReviewee, period, scores }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById('formErr').textContent = (data.errors || [data.error]).join(', ');
+        return;
+      }
+      closeForm();
+      loadTeam();
+    }
+
+    (async function init() {
+      await loadParameters();
+      await loadTeam();
+      await loadHistory();
+    })();
+  </script>
+</body>
+</html>
